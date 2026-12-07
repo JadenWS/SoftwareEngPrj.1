@@ -1,10 +1,11 @@
 {
   "name": "campus-lost-and-found",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Simple web board for posting lost and found items on campus",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "seed": "node seed.js",
     "test": "node --test"
   },
   "engines": {

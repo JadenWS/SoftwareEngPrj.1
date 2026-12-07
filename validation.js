@@ -7,6 +7,12 @@ function clean(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+// Tomorrow's date (UTC) is the latest we accept. The extra day keeps people in
+// time zones ahead of the server from being rejected for "today".
+function latestAllowedDate() {
+  return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 function validatePost(body) {
   const errors = [];
   const input = body || {};
@@ -31,14 +37,20 @@ function validatePost(body) {
   if (!CATEGORIES.includes(post.category)) {
     errors.push('Please choose a category.');
   }
-  if (post.description.length > 500) {
+  if (!post.description) {
+    errors.push('Please add a short description.');
+  } else if (post.description.length > 500) {
     errors.push('Description must be 500 characters or less.');
   }
   if (post.location.length > 100) {
     errors.push('Location must be 100 characters or less.');
   }
-  if (post.date && (!/^\d{4}-\d{2}-\d{2}$/.test(post.date) || Number.isNaN(Date.parse(post.date)))) {
+  if (!post.date) {
+    errors.push('Please choose a date.');
+  } else if (!/^\d{4}-\d{2}-\d{2}$/.test(post.date) || Number.isNaN(Date.parse(post.date))) {
     errors.push('Date must be a valid date.');
+  } else if (post.date > latestAllowedDate()) {
+    errors.push('Date cannot be in the future.');
   }
 
   return { valid: errors.length === 0, errors, post };
