@@ -31,6 +31,15 @@ function createStore(file) {
     INSERT INTO posts (type, title, description, category, location, date, edit_token, status, created_at)
     VALUES (@type, @title, @description, @category, @location, @date, @edit_token, 'active', @created_at)
   `);
+  const selectByToken = db.prepare(`SELECT ${PUBLIC_COLUMNS} FROM posts WHERE edit_token = ?`);
+  const updateByTokenStmt = db.prepare(`
+    UPDATE posts
+    SET type = @type, title = @title, description = @description,
+        category = @category, location = @location, date = @date
+    WHERE edit_token = @token
+  `);
+  const resolveByTokenStmt = db.prepare(`UPDATE posts SET status = 'resolved' WHERE edit_token = ?`);
+  const deleteByTokenStmt = db.prepare('DELETE FROM posts WHERE edit_token = ?');
 
   // Saves a validated post. Returns the new id plus the private edit token,
   // which the poster needs to edit, resolve, or delete the post later.
@@ -44,14 +53,67 @@ function createStore(file) {
     return { id: Number(info.lastInsertRowid), edit_token };
   }
 
-  // Active posts, newest first
-  function listPosts() {
-    return db
-      .prepare(`SELECT ${PUBLIC_COLUMNS} FROM posts WHERE status = 'active' ORDER BY created_at DESC, id DESC`)
-      .all();
+  // Lets a search for "100%" match the text "100%" instead of acting as a wildcard.
+  function escapeLike(text) {
+    return text.replace(/[\\%_]/g, (c) => '\\' + c);
   }
 
-  return { createPost, listPosts };
+  // filters: { q, category, type, status }. status is 'active' (default), 'resolved' or 'all'.
+  // Values always go in as parameters (?), never glued into the SQL text.
+  function listPosts({ q, category, type, status = 'active' } = {}) {
+    const where = [];
+    const params = [];
+    if (status !== 'all') {
+      where.push('status = ?');
+      params.push(status);
+    }
+    if (category) {
+      where.push('category = ?');
+      params.push(category);
+    }
+    if (type) {
+      where.push('type = ?');
+      params.push(type);
+    }
+    if (q) {
+      const like = `%${escapeLike(q)}%`;
+      where.push(`(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')`);
+      params.push(like, like);
+    }
+    const sql = `
+      SELECT ${PUBLIC_COLUMNS} FROM posts
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY created_at DESC, id DESC
+    `;
+    return db.prepare(sql).all(...params);
+  }
+
+  function getByToken(token) {
+    return selectByToken.get(token) || null;
+  }
+
+  // The three functions below return true if a post with that token existed.
+  function updateByToken(token, post) {
+    return updateByTokenStmt.run({ ...post, token }).changes > 0;
+  }
+
+  function resolveByToken(token) {
+    return resolveByTokenStmt.run(token).changes > 0;
+  }
+
+  function deleteByToken(token) {
+    return deleteByTokenStmt.run(token).changes > 0;
+  }
+
+  function countAll() {
+    return db.prepare('SELECT COUNT(*) AS n FROM posts').get().n;
+  }
+
+  function close() {
+    db.close();
+  }
+
+  return { createPost, listPosts, getByToken, updateByToken, resolveByToken, deleteByToken, countAll, close };
 }
 
 // The store the running app uses. It is only opened when something asks for it, so simply
